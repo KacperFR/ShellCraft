@@ -23,7 +23,7 @@ static void build_minimal_valid_ttf(uint8_t *buf, size_t *out_len) {
 
     for (i = 0u; i < 9u; i++) {
         uint8_t *rec = buf + 12u + i * 16u;
-        uint32_t tlen = (strcmp(tags[i], "cmap") == 0) ? 32u : 4u;
+        uint32_t tlen = (strcmp(tags[i], "cmap") == 0) ? 36u : 4u;
         memcpy(rec, tags[i], 4u);
         rec[8]  = (uint8_t)(off >> 24);
         rec[9]  = (uint8_t)(off >> 16);
@@ -39,9 +39,9 @@ static void build_minimal_valid_ttf(uint8_t *buf, size_t *out_len) {
             /* version 0, numTables = 1, subtable offset = 12 */
             cm[3] = 1;
             cm[11] = 12;
-            /* format 4 subtable at cm + 12 (len 20 bytes -> 1 segment) */
+            /* format 4 subtable at cm + 12 (len 24 bytes -> 1 segment) */
             cm[12] = 0; cm[13] = 4;      /* format 4 */
-            cm[14] = 0; cm[15] = 20;     /* length */
+            cm[14] = 0; cm[15] = 24;     /* length */
             cm[18] = 0; cm[19] = 2;      /* segCountX2 = 2 (1 segment) */
             /* endCode[0] = 0x007E at +14 from subtable */
             cm[26] = 0x00; cm[27] = 0x7E;
