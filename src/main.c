@@ -11,17 +11,39 @@
 #include <unistd.h>
 
 #ifndef HOST_TEST
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <ps5/kernel.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/sysctl.h>
 #include <sys/user.h>
 
-static void kill_previous_instance(void) {
+static void request_previous_quit(uint16_t port) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in sa;
+    static const char req[] = "POST /api/quit HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    if (fd < 0)
+        return;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sa.sin_port = htons(port);
+    if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) == 0) {
+        send(fd, req, sizeof(req) - 1u, 0);
+        usleep(250000);
+    }
+    close(fd);
+}
+
+static void kill_previous_instance(uint16_t port) {
     int mib[3] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC };
     size_t len = 0;
     uint8_t *buf, *p;
     pid_t self = getpid();
+
+    request_previous_quit(port);
 
     if (sysctl(mib, 3, NULL, &len, NULL, 0) != 0 || len == 0u)
         return;
@@ -63,12 +85,12 @@ int main(void) {
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
 
-#ifndef HOST_TEST
-    kill_previous_instance();
-#endif
-
-    sc_log_init();
     sc_config_load(&cfg);
+
+#ifndef HOST_TEST
+    kill_previous_instance((uint16_t)cfg.web_port);
+#endif
+    sc_log_init();
     sc_overlay_init(&ov);
     sc_accent_init(&ac);
 
@@ -91,7 +113,7 @@ int main(void) {
     sc_overlay_tick(&ov, &cfg);
     sc_accent_tick(&ac, &cfg, ov.shellui_pid);
 
-    while (!g_quit) {
+    while (!g_quit && !sc_web_quit_requested()) {
         sc_web_poll(&cfg, &ov, &ac);
         if ((tick % 10u) == 0u) {
             sc_overlay_tick(&ov, &cfg);

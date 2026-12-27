@@ -17,6 +17,7 @@ int  sc_web_init(uint16_t port) { (void)port; return 0; }
 void sc_web_poll(struct sc_config *cfg, struct sc_overlay_state *ov, struct sc_accent_state *ac) {
     (void)cfg; (void)ov; (void)ac;
 }
+int  sc_web_quit_requested(void) { return 0; }
 void sc_web_shutdown(void) {}
 #else
 
@@ -29,6 +30,7 @@ void sc_web_shutdown(void) {}
 #define SC_MAX_FONT_UPLOAD (8u * 1024u * 1024u)
 
 static int g_listen_fd = -1;
+static int g_quit_req = 0;
 static char g_hdr_buf[4096];
 static char g_resp_buf[32768];
 static char g_log_tmp[8192];
@@ -388,11 +390,18 @@ void sc_web_poll(struct sc_config *cfg,
         sc_overlay_unmount_all(ov);
         sc_accent_tick(ac, cfg, ov->shellui_pid);
         send_http(cfd, 200, "application/json", "{\"ok\":true}", 11u);
+    } else if (strncmp(g_hdr_buf, "POST /api/quit", 14) == 0) {
+        g_quit_req = 1;
+        send_http(cfd, 200, "application/json", "{\"ok\":true}", 11u);
     } else {
         send_http(cfd, 404, "text/plain", "Not Found", 9u);
     }
 
     close(cfd);
+}
+
+int sc_web_quit_requested(void) {
+    return g_quit_req;
 }
 
 void sc_web_shutdown(void) {
