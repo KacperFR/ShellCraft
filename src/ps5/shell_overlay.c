@@ -79,6 +79,11 @@ static uint32_t find_shellui_pid(int *out_closing) {
     return found;
 }
 
+static int ends_with_str(const char *s, const char *tail) {
+    size_t sl = strlen(s), tl = strlen(tail);
+    return (sl >= tl && strcmp(s + sl - tl, tail) == 0);
+}
+
 static int find_shellui_sandbox_font(char *out, size_t out_sz) {
     struct statfs *sf = NULL;
     int n = getmntinfo(&sf, MNT_NOWAIT);
@@ -86,55 +91,27 @@ static int find_shellui_sandbox_font(char *out, size_t out_sz) {
     int found = 0;
 
     if (n > 0 && sf) {
+        /* Log font-related mounts once for diagnostics */
+        for (i = 0; i < n; i++) {
+            if (strstr(sf[i].f_mntfromname, "font") != NULL ||
+                strstr(sf[i].f_mntonname, "font") != NULL) {
+                sc_log("INFO", "overlay: mnt '%s' -> '%s'",
+                       sf[i].f_mntfromname, sf[i].f_mntonname);
+            }
+        }
         for (i = 0; i < n; i++) {
             if (strncmp(sf[i].f_mntonname, "/mnt/sandbox/NPXS40087_", 23) == 0 &&
                 (strcmp(sf[i].f_mntfromname, "/preinst/common/font") == 0 ||
-                 strstr(sf[i].f_mntonname, "/common/font") != NULL)) {
+                 ends_with_str(sf[i].f_mntonname, "/common/font"))) {
                 snprintf(out, out_sz, "%s", sf[i].f_mntonname);
-                found = 1; /* keep taking latest view in mount table */
+                found = 1;
             }
         }
         if (found)
             return 0;
-
-        /* Log up to 6 NPXS40087 mount paths for diagnostics if not matched */
-        {
-            int logged = 0;
-            for (i = 0; i < n && logged < 6; i++) {
-                if (strstr(sf[i].f_mntonname, "NPXS40087") != NULL ||
-                    strstr(sf[i].f_mntfromname, "font") != NULL) {
-                    sc_log("INFO", "overlay: mnt '%s' -> '%s'",
-                           sf[i].f_mntfromname, sf[i].f_mntonname);
-                    logged++;
-                }
-            }
-        }
     }
 
-    {
-        DIR *d = opendir("/mnt/sandbox");
-        struct dirent *ent;
-        int best_idx = -1;
-        if (d) {
-            while ((ent = readdir(d)) != NULL) {
-                if (strncmp(ent->d_name, "NPXS40087_", 10) == 0) {
-                    int idx = atoi(ent->d_name + 10);
-                    char probe[300];
-                    struct stat st;
-                    snprintf(probe, sizeof(probe), "/mnt/sandbox/%s/preinst/common/font", ent->d_name);
-                    if (stat(probe, &st) == 0 && S_ISDIR(st.st_mode) && idx >= best_idx) {
-                        best_idx = idx;
-                        snprintf(out, out_sz, "%s", probe);
-                    }
-                }
-            }
-            closedir(d);
-        }
-        if (best_idx >= 0)
-            return 0;
-    }
-
-    sc_log("WARN", "overlay: could not find NPXS40087 font sandbox mount");
+    sc_log("WARN", "overlay: could not find NPXS40087 /common/font sandbox mount");
     return -1;
 }
 
