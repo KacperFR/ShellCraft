@@ -4,7 +4,7 @@
 
 #include <stdint.h>
 
-#define SC_VERSION   "0.1.1"
+#define SC_VERSION   "0.1.2"
 #define SC_TILE_ID   "SHLC00001"
 #define SC_DATA_DIR  "/data/shellcraft"
 #define SC_FONT_DIR  "/data/shellcraft/fonts"
