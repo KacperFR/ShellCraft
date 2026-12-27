@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #ifdef HOST_TEST
@@ -238,13 +239,30 @@ void sc_web_poll(struct sc_config *cfg,
     if (cfd < 0)
         return;
 
-    /* Blocking read on accepted socket with short timeout */
+    /* Clear inherited O_NONBLOCK from g_listen_fd and apply 5s receive timeout */
     {
-        struct timeval tv = { 2, 0 };
+        int cflags = fcntl(cfd, F_GETFL, 0);
+        struct timeval tv = { 5, 0 };
+        if (cflags >= 0)
+            fcntl(cfd, F_SETFL, cflags & ~O_NONBLOCK);
         setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     }
 
-    rn = recv(cfd, g_hdr_buf, sizeof(g_hdr_buf) - 1u, 0);
+    /* Read until full HTTP header (\r\n\r\n) arrives */
+    rn = 0;
+    while ((size_t)rn < sizeof(g_hdr_buf) - 1u) {
+        ssize_t r = recv(cfd, g_hdr_buf + rn, sizeof(g_hdr_buf) - 1u - (size_t)rn, 0);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (r == 0)
+            break;
+        rn += r;
+        g_hdr_buf[rn] = '\0';
+        if (strstr(g_hdr_buf, "\r\n\r\n") != NULL)
+            break;
+    }
     if (rn <= 0) {
         close(cfd);
         return;
@@ -260,8 +278,19 @@ void sc_web_poll(struct sc_config *cfg,
     hdr_len = (size_t)(hdr_end - g_hdr_buf) + 4u;
     body_have = (size_t)rn - hdr_len;
 
-    cl = strstr(g_hdr_buf, "Content-Length:");
-    if (!cl) cl = strstr(g_hdr_buf, "content-length:");
+    cl = NULL;
+    {
+        const char *p = g_hdr_buf;
+        while (p < hdr_end) {
+            if (strncasecmp(p, "Content-Length:", 15) == 0) {
+                cl = p;
+                break;
+            }
+            const char *eol = strstr(p, "\r\n");
+            if (!eol) break;
+            p = eol + 2;
+        }
+    }
     if (cl)
         content_len = (size_t)strtoul(cl + 15, NULL, 10);
 
@@ -296,6 +325,8 @@ void sc_web_poll(struct sc_config *cfg,
             memcpy(fbuf, g_hdr_buf + hdr_len, got);
         while (got < content_len) {
             ssize_t r = recv(cfd, fbuf + got, content_len - got, 0);
+            if (r < 0 && errno == EINTR)
+                continue;
             if (r <= 0)
                 break;
             got += (size_t)r;
