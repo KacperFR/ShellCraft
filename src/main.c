@@ -2,6 +2,7 @@
 #include "config/config.h"
 #include "config/web.h"
 #include "ps5/log.h"
+#include "ps5/pt_inject.h"
 #include "ps5/tile.h"
 #include "ps5/shell_overlay.h"
 #include "ps5/shell_accent.h"
@@ -17,8 +18,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/user.h>
+#include "gen_ui_mod_blob.h"
 
 static void request_previous_quit(uint16_t port) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -66,6 +69,33 @@ static void kill_previous_instance(uint16_t port) {
     }
     free(buf);
 }
+
+static uint32_t read_ui_mod_pid(void) {
+    FILE *f = fopen(SC_UI_PID_PATH, "r");
+    uint32_t p = 0u;
+    if (f) {
+        unsigned long v = 0ul;
+        if (fscanf(f, "%lu", &v) == 1)
+            p = (uint32_t)v;
+        fclose(f);
+    }
+    return p;
+}
+
+static void unload_old_ui_mod(void) {
+    FILE *f;
+    int wait_i;
+    if (read_ui_mod_pid() == 0u)
+        return;
+    f = fopen(SC_DATA_DIR "/ui_quit", "w");
+    if (f) fclose(f);
+    for (wait_i = 0; wait_i < 20; wait_i++) {
+        usleep(100000);
+        if (read_ui_mod_pid() == 0u)
+            break;
+    }
+    unlink(SC_DATA_DIR "/ui_quit");
+}
 #endif
 
 static volatile sig_atomic_t g_quit = 0;
@@ -81,6 +111,7 @@ int main(void) {
     struct sc_accent_state ac;
     unsigned int tick = 0u;
     uint32_t fw = 0u;
+    uint32_t injected_pid = 0u;
 
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
@@ -110,19 +141,41 @@ int main(void) {
     if (sc_web_init((uint16_t)cfg.web_port) != 0)
         sc_log("WARN", "web: failed binding port %u", (unsigned)cfg.web_port);
 
+    /* Ensure config.cfg exists on disk for ui_mod */
+    sc_config_save(&cfg);
     sc_overlay_tick(&ov, &cfg);
     sc_accent_tick(&ac, &cfg, ov.shellui_pid);
+
+#ifndef HOST_TEST
+    if (ov.shellui_pid != 0u) {
+        unload_old_ui_mod();
+        if (sc_pt_inject_elf(ov.shellui_pid, SC_UI_MOD_ELF, sizeof(SC_UI_MOD_ELF)) == 0)
+            injected_pid = ov.shellui_pid;
+    }
+#else
+    (void)injected_pid;
+#endif
 
     while (!g_quit && !sc_web_quit_requested()) {
         sc_web_poll(&cfg, &ov, &ac);
         if ((tick % 10u) == 0u) {
             sc_overlay_tick(&ov, &cfg);
             sc_accent_tick(&ac, &cfg, ov.shellui_pid);
+#ifndef HOST_TEST
+            if (ov.shellui_pid != 0u && ov.shellui_pid != injected_pid) {
+                unload_old_ui_mod();
+                if (sc_pt_inject_elf(ov.shellui_pid, SC_UI_MOD_ELF, sizeof(SC_UI_MOD_ELF)) == 0)
+                    injected_pid = ov.shellui_pid;
+            }
+#endif
         }
         tick++;
         usleep(50000); /* 50 ms */
     }
 
+#ifndef HOST_TEST
+    unload_old_ui_mod();
+#endif
     sc_overlay_unmount_all(&ov);
     sc_web_shutdown();
     sc_log("INFO", "ShellCraft exiting cleanly");

@@ -126,7 +126,7 @@
       <button class="primary" onclick="applyFont(1)">Apply Font</button>
       <button onclick="applyFont(0)">Stock Font</button>
     </div>
-    <div class="hint">Fonts apply to <code>SceShellUI</code> (<code>SST-Light</code> / <code>SST-Bold</code>). Toggle Rest Mode once to reload ShellUI with the new font.</div>
+    <div class="hint">Fonts and accent colors apply <b>live</b> inside <code>SceShellUI</code>—no Rest Mode or reboot required.</div>
   </div>
 
   <div class="card">
@@ -236,7 +236,7 @@ async function refresh() {
     const r = await fetch("/api/status");
     const s = await r.json();
     const pill = document.getElementById("statusPill");
-    pill.textContent = s.shellui_pid ? `ShellUI PID ${s.shellui_pid}${s.font_mounted ? " · Font Active" : ""}` : "Waiting for ShellUI";
+    pill.textContent = s.shellui_pid ? `ShellUI PID ${s.shellui_pid}${s.ui_hooked ? " · Live Hooked" : ""}` : "Waiting for ShellUI";
     pill.className = "pill" + (s.shellui_pid ? " ok" : "");
 
     const sel = document.getElementById("fontSelect");

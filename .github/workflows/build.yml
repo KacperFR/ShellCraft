@@ -40,7 +40,7 @@ jobs:
           clang-18 -DHOST_TEST -Wall -Wextra -Werror -Os -fsanitize=address,undefined -fno-omit-frame-pointer \
             -Isrc \
             src/tests/test_shellcraft.c \
-            src/ps5/log.c src/ps5/tile.c src/ps5/shell_overlay.c src/ps5/shell_accent.c \
+            src/ps5/log.c src/ps5/tile.c src/ps5/shell_overlay.c src/ps5/shell_accent.c src/ps5/pt_inject.c \
             src/core/font_check.c src/config/config.c \
             -o /tmp/test_shellcraft
           /tmp/test_shellcraft

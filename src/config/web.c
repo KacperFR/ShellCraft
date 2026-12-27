@@ -132,31 +132,58 @@ static void handle_status(int fd, const struct sc_config *cfg,
     snprintf(fonts_json + foff, sizeof(fonts_json) - foff, "]");
 
     sc_log_copy(g_log_tmp, sizeof(g_log_tmp));
+    {
+        FILE *uf = fopen(SC_DATA_DIR "/ui_mod.log", "r");
+        if (uf) {
+            char ubuf[2048];
+            size_t un = fread(ubuf, 1u, sizeof(ubuf) - 1u, uf);
+            fclose(uf);
+            if (un > 0u) {
+                size_t cur = strlen(g_log_tmp);
+                ubuf[un] = '\0';
+                if (cur + un + 16u < sizeof(g_log_tmp))
+                    snprintf(g_log_tmp + cur, sizeof(g_log_tmp) - cur, "--- ui_mod ---\n%s", ubuf);
+            }
+        }
+    }
     json_escape(g_log_tmp, logs_esc, sizeof(logs_esc));
 
-    n = snprintf(g_resp_buf, sizeof(g_resp_buf),
-        "{\"version\":\"%s\","
-        "\"shellui_pid\":%u,"
-        "\"font_mounted\":%d,"
-        "\"font_enabled\":%u,"
-        "\"font_name\":\"%s\","
-        "\"accent_enabled\":%u,"
-        "\"accent_hex\":\"%s\","
-        "\"accent_glow\":%u,"
-        "\"crash_guard_count\":%u,"
-        "\"fonts\":%s,"
-        "\"logs\":\"%s\"}",
-        SC_VERSION,
-        (unsigned)ov->shellui_pid,
-        ov->font_mounted ? 1 : 0,
-        (unsigned)cfg->font_enabled,
-        cfg->font_name,
-        (unsigned)cfg->accent_enabled,
-        cfg->accent_hex,
-        (unsigned)cfg->accent_glow,
-        (unsigned)cfg->crash_guard_count,
-        fonts_json,
-        logs_esc);
+    {
+        int ui_hooked = 0;
+        FILE *pf = fopen(SC_UI_PID_PATH, "r");
+        if (pf) {
+            unsigned long upid = 0ul;
+            if (fscanf(pf, "%lu", &upid) == 1 && upid == (unsigned long)ov->shellui_pid && upid != 0ul)
+                ui_hooked = 1;
+            fclose(pf);
+        }
+
+        n = snprintf(g_resp_buf, sizeof(g_resp_buf),
+            "{\"version\":\"%s\","
+            "\"shellui_pid\":%u,"
+            "\"ui_hooked\":%d,"
+            "\"font_mounted\":%d,"
+            "\"font_enabled\":%u,"
+            "\"font_name\":\"%s\","
+            "\"accent_enabled\":%u,"
+            "\"accent_hex\":\"%s\","
+            "\"accent_glow\":%u,"
+            "\"crash_guard_count\":%u,"
+            "\"fonts\":%s,"
+            "\"logs\":\"%s\"}",
+            SC_VERSION,
+            (unsigned)ov->shellui_pid,
+            ui_hooked,
+            ov->font_mounted ? 1 : 0,
+            (unsigned)cfg->font_enabled,
+            cfg->font_name,
+            (unsigned)cfg->accent_enabled,
+            cfg->accent_hex,
+            (unsigned)cfg->accent_glow,
+            (unsigned)cfg->crash_guard_count,
+            fonts_json,
+            logs_esc);
+    }
     if (n > 0)
         send_http(fd, 200, "application/json", g_resp_buf, (size_t)n);
 }

@@ -91,18 +91,21 @@ int sc_config_load(struct sc_config *cfg) {
             cfg->accent_glow = (g <= 100ul) ? (uint32_t)g : 100u;
         } else if (strcmp(line, "crash_guard_count") == 0) {
             cfg->crash_guard_count = (uint32_t)strtoul(val, NULL, 10);
+        } else if (strcmp(line, "gen") == 0) {
+            cfg->gen = (uint32_t)strtoul(val, NULL, 10);
         }
     }
     fclose(f);
     return 1;
 }
 
-int sc_config_save(const struct sc_config *cfg) {
+int sc_config_save(struct sc_config *cfg) {
     FILE *f;
 #ifndef HOST_TEST
     mkdir(SC_DATA_DIR, 0755);
     mkdir(SC_FONT_DIR, 0755);
 #endif
+    cfg->gen++;
     f = fopen(SC_CFG_PATH, "w");
     if (!f) {
         sc_log("WARN", "config: failed writing %s", SC_CFG_PATH);
@@ -115,6 +118,7 @@ int sc_config_save(const struct sc_config *cfg) {
     fprintf(f, "accent_hex=%s\n", cfg->accent_hex);
     fprintf(f, "accent_glow=%u\n", (unsigned)cfg->accent_glow);
     fprintf(f, "crash_guard_count=%u\n", (unsigned)cfg->crash_guard_count);
+    fprintf(f, "gen=%u\n", (unsigned)cfg->gen);
     fclose(f);
     return 0;
 }
