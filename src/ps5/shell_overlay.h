@@ -5,10 +5,13 @@
 #include "../config/config.h"
 #include <stdint.h>
 
+#define SC_MAX_FONT_MOUNTS 8u
+
 struct sc_overlay_state {
     uint32_t shellui_pid;
     int      font_mounted;
-    char     sandbox_font_dir[256];
+    uint32_t mount_count;
+    char     sandbox_font_dirs[SC_MAX_FONT_MOUNTS][256];
 };
 
 void sc_overlay_init(struct sc_overlay_state *st);

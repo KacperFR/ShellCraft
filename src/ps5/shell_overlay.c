@@ -84,35 +84,36 @@ static int ends_with_str(const char *s, const char *tail) {
     return (sl >= tl && strcmp(s + sl - tl, tail) == 0);
 }
 
-static int find_shellui_sandbox_font(char *out, size_t out_sz) {
+static uint32_t find_shellui_sandbox_fonts(char out[][256], uint32_t max_out) {
     struct statfs *sf = NULL;
     int n = getmntinfo(&sf, MNT_NOWAIT);
     int i;
-    int found = 0;
+    uint32_t count = 0u;
 
     if (n > 0 && sf) {
-        /* Log font-related mounts once for diagnostics */
-        for (i = 0; i < n; i++) {
-            if (strstr(sf[i].f_mntfromname, "font") != NULL ||
-                strstr(sf[i].f_mntonname, "font") != NULL) {
-                sc_log("INFO", "overlay: mnt '%s' -> '%s'",
-                       sf[i].f_mntfromname, sf[i].f_mntonname);
-            }
-        }
-        for (i = 0; i < n; i++) {
+        for (i = 0; i < n && count < max_out; i++) {
             if (strncmp(sf[i].f_mntonname, "/mnt/sandbox/NPXS40087_", 23) == 0 &&
                 (strcmp(sf[i].f_mntfromname, "/preinst/common/font") == 0 ||
                  ends_with_str(sf[i].f_mntonname, "/common/font"))) {
-                snprintf(out, out_sz, "%s", sf[i].f_mntonname);
-                found = 1;
+                uint32_t j;
+                int dup = 0;
+                for (j = 0u; j < count; j++) {
+                    if (strcmp(out[j], sf[i].f_mntonname) == 0) {
+                        dup = 1;
+                        break;
+                    }
+                }
+                if (!dup) {
+                    snprintf(out[count], 256, "%s", sf[i].f_mntonname);
+                    count++;
+                }
             }
         }
-        if (found)
-            return 0;
     }
 
-    sc_log("WARN", "overlay: could not find NPXS40087 /common/font sandbox mount");
-    return -1;
+    if (count == 0u)
+        sc_log("WARN", "overlay: could not find NPXS40087 /common/font sandbox mounts");
+    return count;
 }
 
 static int copy_file(const char *src, const char *dst) {
@@ -215,17 +216,21 @@ void sc_overlay_init(struct sc_overlay_state *st) {
 }
 
 void sc_overlay_unmount_all(struct sc_overlay_state *st) {
+    uint32_t i;
     if (!st)
         return;
-    if (st->font_mounted && st->sandbox_font_dir[0]) {
-        if (unmount(st->sandbox_font_dir, MNT_FORCE) == 0)
-            sc_log("INFO", "overlay: unmounted %s", st->sandbox_font_dir);
+    for (i = 0u; i < st->mount_count && i < SC_MAX_FONT_MOUNTS; i++) {
+        if (st->sandbox_font_dirs[i][0] && unmount(st->sandbox_font_dirs[i], MNT_FORCE) == 0)
+            sc_log("INFO", "overlay: unmounted %s", st->sandbox_font_dirs[i]);
+        st->sandbox_font_dirs[i][0] = '\0';
     }
+    st->mount_count = 0u;
     st->font_mounted = 0;
 }
 
 void sc_overlay_tick(struct sc_overlay_state *st, struct sc_config *cfg) {
     static unsigned long s_mount_t0_ms = 0ul;
+    static uint32_t s_tried_pid = 0u;
     int closing = 0;
     uint32_t pid;
 
@@ -247,6 +252,7 @@ void sc_overlay_tick(struct sc_overlay_state *st, struct sc_config *cfg) {
             }
         }
         st->shellui_pid = 0u;
+        s_tried_pid = 0u;
         return;
     }
 
@@ -254,34 +260,40 @@ void sc_overlay_tick(struct sc_overlay_state *st, struct sc_config *cfg) {
         if (st->font_mounted)
             sc_overlay_unmount_all(st);
         st->shellui_pid = pid;
-        st->sandbox_font_dir[0] = '\0';
+        s_tried_pid = 0u;
         sc_log("INFO", "overlay: attached to SceShellUI pid=%u", (unsigned)pid);
     }
 
     if (!cfg->font_enabled) {
         if (st->font_mounted)
             sc_overlay_unmount_all(st);
+        s_tried_pid = 0u;
         return;
     }
 
     if (!st->font_mounted) {
-        static uint32_t s_tried_pid = 0u;
-        if (!st->sandbox_font_dir[0]) {
-            if (s_tried_pid == st->shellui_pid)
-                return;
-            s_tried_pid = st->shellui_pid;
-            if (find_shellui_sandbox_font(st->sandbox_font_dir, sizeof(st->sandbox_font_dir)) != 0)
-                return;
-        }
+        char dirs[SC_MAX_FONT_MOUNTS][256];
+        uint32_t n, i, ok = 0u;
+        if (s_tried_pid == st->shellui_pid)
+            return;
+        s_tried_pid = st->shellui_pid;
 
-        if (mount_nullfs(SC_ACTIVE_FONT_DIR, st->sandbox_font_dir) == 0) {
+        memset(dirs, 0, sizeof(dirs));
+        n = find_shellui_sandbox_fonts(dirs, SC_MAX_FONT_MOUNTS);
+        for (i = 0u; i < n; i++) {
+            if (mount_nullfs(SC_ACTIVE_FONT_DIR, dirs[i]) == 0) {
+                snprintf(st->sandbox_font_dirs[ok], 256, "%s", dirs[i]);
+                ok++;
+                sc_log("OK", "overlay: mounted custom font onto %s", dirs[i]);
+            } else {
+                sc_log("WARN", "overlay: nmount nullfs failed on %s (%s)",
+                       dirs[i], strerror(errno));
+            }
+        }
+        st->mount_count = ok;
+        if (ok > 0u) {
             st->font_mounted = 1;
             s_mount_t0_ms = now_ms();
-            sc_log("OK", "overlay: mounted custom font onto %s", st->sandbox_font_dir);
-        } else {
-            sc_log("WARN", "overlay: nmount nullfs failed on %s (%s)",
-                   st->sandbox_font_dir, strerror(errno));
-            st->sandbox_font_dir[0] = '\0';
         }
     }
 }
