@@ -1,0 +1,6 @@
+*.elf
+*.o
+src/gen_ui_blob.h
+src/gen_icon_blob.h
+.DS_Store
+Thumbs.db
