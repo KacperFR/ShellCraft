@@ -94,17 +94,9 @@ void sc_tile_register(uint16_t web_port) {
         if (addr > 0)
             fn_dir = (fn_install_dir_t)addr;
     }
-    if (!fn_dir) {
-        sc_log("WARN", "tile: sceAppInstUtilAppInstallTitleDir NID resolve failed");
-        return;
-    }
 
-    rc = fn_dir(SC_TILE_ID, dir_app, NULL);
-    if (rc == 0) {
-        sc_log("OK", "tile: %s registered in Media tab (http://127.0.0.1:%u/)", SC_TILE_ID, (unsigned)web_port);
-    } else {
-        sc_log("WARN", "tile: install returned 0x%08x", (unsigned)rc);
-    }
-    (void)sceAppInstUtilAppInstallAll;
+    rc = fn_dir ? fn_dir(SC_TILE_ID, "/user/app/", NULL) : sceAppInstUtilAppInstallAll(NULL);
+    sc_log(rc == 0 ? "OK" : "WARN", "tile: registered %s in Media tab (rc=0x%08x)",
+           SC_TILE_ID, (unsigned)rc);
 }
 #endif

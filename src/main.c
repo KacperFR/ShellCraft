@@ -12,6 +12,38 @@
 
 #ifndef HOST_TEST
 #include <ps5/kernel.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
+
+static void kill_previous_instance(void) {
+    int mib[3] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC };
+    size_t len = 0;
+    uint8_t *buf, *p;
+    pid_t self = getpid();
+
+    if (sysctl(mib, 3, NULL, &len, NULL, 0) != 0 || len == 0u)
+        return;
+    len += len / 4u + 4096u;
+    buf = (uint8_t *)malloc(len);
+    if (!buf)
+        return;
+    if (sysctl(mib, 3, buf, &len, NULL, 0) == 0) {
+        for (p = buf; p + sizeof(struct kinfo_proc) <= buf + len;) {
+            const struct kinfo_proc *ki = (const struct kinfo_proc *)p;
+            if (ki->ki_structsize < (int)sizeof(struct kinfo_proc))
+                break;
+            if (ki->ki_pid > 0 && ki->ki_pid != self &&
+                strncmp(ki->ki_comm, "ShellCraft", 10) == 0) {
+                kill(ki->ki_pid, SIGTERM);
+                usleep(200000);
+            }
+            p += (size_t)ki->ki_structsize;
+        }
+    }
+    free(buf);
+}
 #endif
 
 static volatile sig_atomic_t g_quit = 0;
@@ -30,6 +62,10 @@ int main(void) {
 
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
+
+#ifndef HOST_TEST
+    kill_previous_instance();
+#endif
 
     sc_log_init();
     sc_config_load(&cfg);
@@ -51,6 +87,9 @@ int main(void) {
     sc_tile_register((uint16_t)cfg.web_port);
     if (sc_web_init((uint16_t)cfg.web_port) != 0)
         sc_log("WARN", "web: failed binding port %u", (unsigned)cfg.web_port);
+
+    sc_overlay_tick(&ov, &cfg);
+    sc_accent_tick(&ac, &cfg, ov.shellui_pid);
 
     while (!g_quit) {
         sc_web_poll(&cfg, &ov, &ac);

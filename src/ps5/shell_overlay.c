@@ -45,7 +45,7 @@ static unsigned long now_ms(void) {
 }
 
 static uint32_t find_shellui_pid(int *out_closing) {
-    int mib[3] = { CTL_KERN, KERN_PROC, KERN_PROC_ALL };
+    int mib[3] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC };
     size_t len = 0;
     uint8_t *buf, *p;
     uint32_t found = 0u;
@@ -67,16 +67,25 @@ static uint32_t find_shellui_pid(int *out_closing) {
         if (ki->ki_structsize < (int)sizeof(struct kinfo_proc))
             break;
         if (ki->ki_pid > 0) {
-            uint8_t info[64];
-            memset(info, 0, sizeof(info));
-            if (sceKernelGetAppInfo((pid_t)ki->ki_pid, info) == 0) {
-                const char *tid = (const char *)(info + 0x10);
-                if (strncmp(tid, "NPXS40087", 9) == 0) {
-                    found = (uint32_t)ki->ki_pid;
-                    if (out_closing)
-                        *out_closing = (ki->ki_stat == SZOMB || (ki->ki_flag & P_WEXIT) != 0) ? 1 : 0;
-                    break;
+            int match = (strstr(ki->ki_comm, "ShellUI") != NULL);
+            if (!match) {
+                uint8_t info[128];
+                memset(info, 0, sizeof(info));
+                if (sceKernelGetAppInfo((pid_t)ki->ki_pid, info) == 0) {
+                    size_t off;
+                    for (off = 0u; off + 9u <= sizeof(info); off++) {
+                        if (memcmp(info + off, "NPXS40087", 9u) == 0) {
+                            match = 1;
+                            break;
+                        }
+                    }
                 }
+            }
+            if (match) {
+                found = (uint32_t)ki->ki_pid;
+                if (out_closing)
+                    *out_closing = (ki->ki_stat == SZOMB || (ki->ki_flag & P_WEXIT) != 0) ? 1 : 0;
+                break;
             }
         }
         p += (size_t)ki->ki_structsize;
